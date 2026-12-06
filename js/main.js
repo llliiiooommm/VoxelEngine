@@ -309,5 +309,5 @@ function frame(now) {
   if (state === 'playing' || state === 'menu') { setDayTime((getDayTime() + dt / DAY_LEN) % 1); setCloudDrift(getCloudDrift() + dt * 1.2); }
   fpsFrames++; fpsTime += dt;
   if (fpsTime >= 0.5) { fps = Math.round(fpsFrames / fpsTime); fpsFrames = 0; fpsTime = 0; if (getDebugOn()) updateDebug(fps, target, getSeed()); }
-}
+} 
 requestAnimationFrame(frame); 

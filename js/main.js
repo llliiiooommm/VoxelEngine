@@ -310,4 +310,4 @@ function frame(now) {
   fpsFrames++; fpsTime += dt;
   if (fpsTime >= 0.5) { fps = Math.round(fpsFrames / fpsTime); fpsFrames = 0; fpsTime = 0; if (getDebugOn()) updateDebug(fps, target, getSeed()); }
 }
-requestAnimationFrame(frame);
+requestAnimationFrame(frame); 

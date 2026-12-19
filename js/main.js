@@ -244,6 +244,7 @@ async function initWorld(newSeed, worldName = null, savedData = null, seedValue 
   resetPlayerState(!!(savedData && savedData.flying));
   currentWorldName = worldName;
   renderHotbar();
+  updatePlayerHud();
   if (worldName && !savedData) await saveCurrentWorld();
 }
 
@@ -268,7 +269,29 @@ async function saveCurrentWorld() {
 }
 
 let hintTimer = 0;
+function setWorldLoading(visible, title = 'Подготовка мира…', detail = 'Создаём красивое место для старта', progress = 10) {
+  const loading = $('#loading');
+  if (!loading) return;
+  loading.hidden = !visible;
+  const titleEl = $('#loading-title');
+  const detailEl = $('#loading-detail');
+  const progressEl = $('#loading-progress-fill');
+  if (titleEl) titleEl.textContent = title;
+  if (detailEl) detailEl.textContent = detail;
+  if (progressEl) progressEl.style.width = `${Math.max(0, Math.min(100, progress))}%`;
+}
+
+function updatePlayerHud() {
+  const name = $('#world-name-hud');
+  const coords = $('#coords-hud');
+  const status = $('#player-status');
+  if (name) name.textContent = currentWorldName || 'Новый мир';
+  if (coords) coords.textContent = `XYZ ${Math.floor(player.pos.x)} / ${Math.floor(player.pos.y)} / ${Math.floor(player.pos.z)}`;
+  if (status) status.textContent = player.flying ? 'Творческий режим · полёт' : 'Творческий режим';
+}
+
 function startPlaying() {
+  setWorldLoading(false);
   soundManager.init();
   soundManager.startAmbient();
   setState('playing', canvas);
@@ -371,8 +394,18 @@ function cleanupBackgroundScene() {
     initBackgroundScene();
     setupUI();
     renderHotbar();
-    $('#loading').remove();
-  } catch (e) { console.error('Критическая ошибка инициализации:', e); $('#loading').textContent = 'Ошибка загрузки: ' + e.message; }
+    setWorldLoading(false);
+  } catch (e) {
+    console.error('Критическая ошибка инициализации:', e);
+    const loading = $('#loading');
+    if (loading) {
+      loading.hidden = false;
+      const title = $('#loading-title');
+      const detail = $('#loading-detail');
+      if (title) title.textContent = 'Не удалось загрузить игру';
+      if (detail) detail.textContent = e.message;
+    }
+  }
 })();
 
 function createWorldItem(w) {
@@ -389,7 +422,7 @@ function createWorldItem(w) {
   actions.appendChild(playBtn); actions.appendChild(renameBtn); actions.appendChild(delBtn);
   div.appendChild(info); div.appendChild(actions);
 
-  playBtn.onclick = async (e) => { e.stopPropagation(); try { const savedData = await saveManager.loadWorld(w.id); if (savedData) { currentWorldId = w.id; await initWorld(false, w.name, savedData.data, savedData.data?.seed); startPlaying(); soundManager.playClick(); } } catch (e) { console.error(e); alert('Ошибка загрузки: ' + e.message); } };
+  playBtn.onclick = async (e) => { e.stopPropagation(); try { const savedData = await saveManager.loadWorld(w.id); if (savedData) { currentWorldId = w.id; setWorldLoading(true, 'Загружаем мир…', 'Восстанавливаем твоё сохранение', 24); await new Promise(resolve => requestAnimationFrame(resolve)); await initWorld(false, w.name, savedData.data, savedData.data?.seed); setWorldLoading(true, 'Мир готов', 'Возвращаемся в игру', 100); await new Promise(resolve => requestAnimationFrame(resolve)); startPlaying(); soundManager.playClick(); } } catch (e) { setWorldLoading(false); console.error(e); alert('Ошибка загрузки: ' + e.message); } };
   renameBtn.onclick = (e) => { e.stopPropagation(); const newName = prompt('Новое название:', w.name); if (newName && newName.trim() && newName !== w.name) { saveManager.renameWorld(w.id, newName.trim()).then(() => { h3.textContent = newName.trim(); soundManager.playClick(); }).catch(err => alert('Ошибка: ' + err.message)); } soundManager.playClick(); };
   delBtn.onclick = (e) => { e.stopPropagation(); showConfirmModal('Удалить мир?', `Вы уверены, что хотите удалить "${w.name}"? Это действие нельзя отменить.`, async () => { try { await saveManager.deleteWorld(w.id); div.remove(); soundManager.playClick(); } catch (e) { console.error(e); alert('Ошибка удаления: ' + e.message); } }); soundManager.playClick(); };
   return div;
@@ -408,6 +441,9 @@ function setupUI() {
   });
 
   safeBind('btn-create-world', () => { setState('createworld', canvas); $('#new-world-name').value = ''; $('#new-world-seed').value = ''; });
+  safeBind('hud-pause', () => {
+    if (state === 'playing') setState('paused', canvas);
+  });
   safeBind('btn-confirm-create', async () => {
     const name = $('#new-world-name').value.trim() || `Мир ${Date.now()}`;
     const seedStr = $('#new-world-seed').value.trim();
@@ -419,8 +455,12 @@ function setupUI() {
       if (exists && !confirm(`Мир "${name}" уже существует. Перезаписать?`)) return;
       const worldId = saveManager.generateId();
       currentWorldId = worldId;
-      setState('menu', canvas);
+      // Не возвращаем меню: пользователь сразу попадает в подготовленный мир.
+      setWorldLoading(true, 'Генерируем мир…', 'Находим красивую точку старта', 18);
+      await new Promise(resolve => requestAnimationFrame(resolve));
       await initWorld(true, name, null, seedValue);
+      setWorldLoading(true, 'Мир готов', 'Настраиваем камеру и интерфейс', 100);
+      await new Promise(resolve => requestAnimationFrame(resolve));
       startPlaying();
     } catch (e) { console.error(e); alert('Ошибка создания: ' + e.message); }
   });
@@ -503,6 +543,7 @@ function frame(now) {
     const targetFov = (getSetting('fov') || baseFov) * (player.sprinting && hs > 3 ? 1.12 : 1) * (player.flying && player.sprinting ? 1.05 : 1);
     if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }
     updateHand(dt, inventory, 37 + selectedSlot, currentBob, getBobAmp());
+    updatePlayerHud();
     $('#mode').textContent = player.flying ? 'Полёт' : '';
     composer.render();
     renderer.clearDepth();

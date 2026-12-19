@@ -13,7 +13,22 @@
 </head>
 <body>
   <canvas id="view" aria-label="Игровой мир"></canvas>
-  <div class="hud" aria-hidden="true"><div id="water-tint"></div><div id="crosshair"></div><div id="debug" hidden></div><div id="mode"></div><div id="hint"></div><div id="item-name"></div><div id="hotbar"></div></div>
+  <div class="hud" aria-hidden="true">
+    <div id="water-tint"></div>
+    <div id="crosshair"></div>
+    <div id="debug" hidden></div>
+    <div id="mode"></div>
+    <div id="hint"></div>
+    <div id="item-name"></div>
+    <div id="player-panel" class="player-panel">
+      <div class="player-avatar" aria-hidden="true"><span class="avatar-hair"></span><span class="avatar-face"></span><span class="avatar-shirt"></span></div>
+      <div class="player-details"><strong id="player-name">Игрок</strong><span id="player-status">Творческий режим</span><div class="stat-row"><span class="stat-icon heart-icon">♥</span><div class="stat-track"><i id="health-fill"></i></div><b id="health-value">20</b></div><div class="stat-row"><span class="stat-icon food-icon">◆</span><div class="stat-track food-track"><i id="food-fill"></i></div><b id="food-value">20</b></div></div>
+    </div>
+    <div id="world-info" class="world-info-hud"><span class="world-dot"></span><span id="world-name-hud">Новый мир</span><small id="coords-hud">XYZ 0 / 0 / 0</small></div>
+    <button id="hud-pause" class="hud-pause" type="button" aria-label="Пауза">Ⅱ</button>
+    <div id="item-name"></div>
+    <div id="hotbar"></div>
+  </div>
   <main>
     <section id="main-menu" class="screen screen-menu active" aria-labelledby="game-title"><div class="menu-layout"><div class="brand-block"><p class="eyebrow">ПЕРСОНАЛЬНЫЙ ВОКСЕЛЬНЫЙ МИР</p><h1 id="game-title" class="logo">Voxel<span>Engine</span></h1><p class="tagline">Строй. Исследуй. Сохраняй.</p></div><div class="menu-panel"><div class="menu-buttons"><button class="mc-btn mc-btn-primary" id="btn-singleplayer"><span>Играть</span><small>Выбрать или создать мир</small></button><button class="mc-btn" id="btn-settings">Настройки</button><button class="mc-btn" id="btn-about">О проекте</button></div><p class="version">v1.1.0 · browser build</p></div></div></section>
     <section id="singleplayer-screen" class="screen" hidden aria-labelledby="worlds-title"><div class="screen-card wide-card"><div class="screen-heading"><div><p class="eyebrow">МОИ СОХРАНЕНИЯ</p><h2 id="worlds-title" class="mc-h">Выбор мира</h2></div><span class="step-badge">1 / 2</span></div><div id="worlds-list-container" aria-live="polite"></div><div class="row"><button class="mc-btn mc-btn-primary" id="btn-create-world">+ Создать новый мир</button><button class="mc-btn" id="btn-back-from-singleplayer">Назад</button></div></div></section>
@@ -24,7 +39,7 @@
     <section id="inventory-screen" class="screen" hidden aria-label="Инвентарь"><div id="inv-container"></div></section>
   </main>
   <div id="confirm-modal" class="modal-overlay" hidden><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h3 id="confirm-title">Подтверждение</h3><p id="confirm-message"></p><div class="modal-buttons"><button class="mc-btn mc-btn-primary" id="btn-confirm-yes">Да</button><button class="mc-btn" id="btn-confirm-no">Нет</button></div></div></div>
-  <div id="loading" role="status"><span class="loading-mark">VE</span><span>Загрузка мира…</span></div>
+  <div id="loading" role="status"><span class="loading-mark">VE</span><div class="loading-copy"><strong id="loading-title">Подготовка мира…</strong><span id="loading-detail">Создаём красивое место для старта</span><div class="loading-progress"><i id="loading-progress-fill"></i></div></div></div>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

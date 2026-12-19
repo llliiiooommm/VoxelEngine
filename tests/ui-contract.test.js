@@ -20,6 +20,15 @@ test('all screens use the shared screen state contract', () => {
   assert.match(css, /\.screen\[hidden\]/);
 });
 
+test('game HUD exposes character status and world controls', () => {
+  for (const id of ['player-panel', 'health-fill', 'food-fill', 'world-info', 'coords-hud', 'hud-pause', 'loading-progress-fill']) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  assert.match(css, /\.player-panel/);
+  assert.match(css, /\.world-info-hud/);
+  assert.match(css, /\.loading-progress/);
+});
+
 test('interface is keyboard and mobile friendly', () => {
   assert.match(css, /:focus-visible/);
   assert.match(css, /@media\(max-width:700px\)/);

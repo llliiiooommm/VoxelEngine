@@ -58,10 +58,11 @@ class SoundManager {
     osc.connect(gain); gain.connect(gainNode); osc.start(); osc.stop(this.ctx.currentTime + duration);
     osc.onended = () => { osc.disconnect(); gain.disconnect(); };
   }
-  playClick() { if (this.initialized) this._playBuffer(this.buffers.click, this.sfxGain, 0.3, 1); }
-  playStep(surface) {
+  playClick() { if (!this.initialized) this.init(); if (this.initialized) this._playBuffer(this.buffers.click, this.sfxGain, 0.3, 1); }
+  playStep(surface, sprint) {
     if (!this.initialized) return;
     const now = performance.now() / 1000;
+    this.stepInterval = sprint ? 0.28 : 0.45;
     if (now - this.stepTimer < this.stepInterval) return;
     this.stepTimer = now;
     const bufMap = { 1: this.buffers.step_grass, 2: this.buffers.step_grass, 3: this.buffers.step_stone, 4: this.buffers.step_stone, 5: this.buffers.step_wood, 6: this.buffers.step_wood, 7: this.buffers.step_wood, 8: this.buffers.step_grass, 9: this.buffers.step_sand, 10: this.buffers.step_water, 11: this.buffers.step_stone, 12: this.buffers.step_stone, 13: this.buffers.step_stone, 22: this.buffers.step_stone, 23: this.buffers.step_sand, 24: this.buffers.step_stone };

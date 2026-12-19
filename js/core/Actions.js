@@ -37,7 +37,7 @@ export function doAction(btn, target, slots, sel, selectSlot, renderHotbar, spaw
   }
   const h = target;
   if (btn === 0) {
-    if (h.id === 12) return;
+    if (h.id === 11) return;
     setBlockFn(h.x, h.y, h.z, 0);
     spawnParticlesFn(h.x, h.y, h.z, h.id);
     if (soundManager && soundManager.playBreak) soundManager.playBreak();

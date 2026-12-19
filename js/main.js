@@ -1,10 +1,16 @@
 import * as THREE from 'https://esm.sh/three@0.170.0';
 THREE.ColorManagement.enabled = false;
 
+import { EffectComposer } from 'https://esm.sh/three@0.170.0/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'https://esm.sh/three@0.170.0/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'https://esm.sh/three@0.170.0/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'https://esm.sh/three@0.170.0/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'https://esm.sh/three@0.170.0/examples/jsm/postprocessing/OutputPass.js';
+
 import { $, SEA, baseFov, DAY_LEN } from './utils/Constants.js';
 import { regenerateNoise, SEED, heightAt, getSeed } from './utils/Noise.js';
 import { atlasTex } from './utils/Textures.js';
-import { chunks, key, getBlock, setBlock, updateChunks, setRenderDist, serializeModifiedChunks, applyModifiedChunks } from './world/World.js';
+import { chunks, key, getBlock, setBlock, updateChunks, setRenderDist, serializeModifiedChunks, resetWorldEdits } from './world/World.js';
 import { generate, buildMesh } from './world/Chunk.js';
 import { SOLID } from './world/Blocks.js';
 import { player, updatePlayer, getBob, getBobAmp, setBobAmp } from './entities/Player.js';
@@ -19,19 +25,145 @@ import { loadSettings, getSetting, renderSettingsScreen, saveCurrentSettings, re
 import { soundManager } from './core/SoundManager.js';
 
 const canvas = $('#view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.autoClear = false;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x78a7ff, 50, 90);
+scene.fog = new THREE.FogExp2(0x78a7ff, 0.018);
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 1200);
 camera.rotation.order = 'YXZ';
 
-const worldMat = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true, alphaTest: 0.5 });
-const waterMat = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide });
+const worldMat = new THREE.MeshStandardMaterial({ map: atlasTex, vertexColors: true, alphaTest: 0.5, roughness: 1, metalness: 0 });
+
+const waterUniforms = {
+  time: { value: 0 },
+  map: { value: atlasTex },
+  sunDir: { value: new THREE.Vector3(0, 1, 0) }
+};
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: waterUniforms,
+  vertexShader: `
+    uniform float time;
+    varying vec2 vUv;
+    varying vec3 vWorldPos;
+    varying vec3 vNormal;
+    varying vec3 vColor;
+    void main() {
+      vUv = uv;
+      vColor = color;
+      vec3 pos = position;
+      float wave = sin(pos.x * 0.5 + time * 1.5) * cos(pos.z * 0.5 + time * 1.2) * 0.06;
+      pos.y += wave;
+      vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+      vWorldPos = worldPos.xyz;
+      float dx = cos(pos.x * 0.5 + time * 1.5) * 0.5 * 0.06;
+      float dz = -sin(pos.z * 0.5 + time * 1.2) * 0.5 * 0.06;
+      vNormal = normalize(vec3(-dx, 1.0, -dz));
+      gl_Position = projectionMatrix * viewMatrix * worldPos;
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D map;
+    uniform float time;
+    uniform vec3 sunDir;
+    varying vec2 vUv;
+    varying vec3 vWorldPos;
+    varying vec3 vNormal;
+    varying vec3 vColor;
+    #ifdef USE_FOG
+      uniform vec3 fogColor;
+      uniform float fogDensity;
+    #endif
+    void main() {
+      vec4 texColor = texture2D(map, vUv);
+      vec3 viewDir = normalize(cameraPosition - vWorldPos);
+      float fresnel = pow(1.0 - max(dot(viewDir, vNormal), 0.0), 3.0);
+      fresnel = mix(0.3, 1.0, fresnel);
+      vec3 waterColor = vec3(0.1, 0.35, 0.65);
+      vec3 deepColor = vec3(0.02, 0.1, 0.3);
+      vec3 col = mix(deepColor, waterColor, fresnel);
+      col = mix(col, texColor.rgb * vColor, 0.4);
+      float spec = pow(max(dot(reflect(-sunDir, vNormal), viewDir), 0.0), 32.0);
+      col += vec3(1.0, 0.95, 0.8) * spec * 0.6;
+      #ifdef USE_FOG
+        float depth = length(vWorldPos - cameraPosition);
+        float fogFactor = 1.0 - exp(-fogDensity * fogDensity * depth * depth);
+        col = mix(col, fogColor, clamp(fogFactor, 0.0, 1.0));
+      #endif
+      float alpha = 0.65 + fresnel * 0.35;
+      gl_FragColor = vec4(col, alpha * texColor.a);
+    }
+  `,
+  vertexColors: true,
+  transparent: true,
+  side: THREE.DoubleSide,
+  fog: true
+});
+
+const sunLight = new THREE.DirectionalLight(0xffffff, 2.0);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.width = 2048;
+sunLight.shadow.mapSize.height = 2048;
+sunLight.shadow.camera.near = 0.5;
+sunLight.shadow.camera.far = 300;
+sunLight.shadow.camera.left = -60;
+sunLight.shadow.camera.right = 60;
+sunLight.shadow.camera.top = 60;
+sunLight.shadow.camera.bottom = -60;
+sunLight.shadow.bias = -0.0008;
+sunLight.shadow.normalBias = 0.02;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
+const ambientLight = new THREE.HemisphereLight(0xbfe3ff, 0x4a5560, 0.6);
+scene.add(ambientLight);
+
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+composer.setSize(innerWidth, innerHeight);
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.5, 0.8);
+composer.addPass(bloomPass);
+const vignettePass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    darkness: { value: 1.0 },
+    offset: { value: 1.0 }
+  },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float darkness;
+    uniform float offset;
+    varying vec2 vUv;
+    void main(){
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec2 uv = (vUv - 0.5) * vec2(offset, offset);
+      float vig = smoothstep(1.2, 0.4, dot(uv, uv));
+      vig = mix(darkness, 1.0, vig);
+      gl_FragColor = vec4(texel.rgb * vig, texel.a);
+    }
+  `
+});
+composer.addPass(vignettePass);
+const outputPass = new OutputPass();
+composer.addPass(outputPass);
+
+window.setShadowsEnabled = (enabled) => {
+  renderer.shadowMap.enabled = enabled;
+  sunLight.castShadow = enabled;
+};
+window.setBloomEnabled = (enabled) => {
+  bloomPass.enabled = enabled;
+};
 
 const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.5 }));
 outline.visible = false; scene.add(outline);
@@ -41,6 +173,7 @@ const skyObjs = initSky(scene, camera);
 
 let target = null;
 const tmpDir = new THREE.Vector3();
+const sunDir = new THREE.Vector3();
 let currentWorldId = null;
 let currentWorldName = null;
 let autoSaveTimer = 0;
@@ -49,68 +182,66 @@ let previousState = 'menu';
 // Фоновая сцена меню
 let bgScene, bgCamera, bgChunks = new Map();
 
-function updateTarget() { 
-  if (state !== 'playing' && state !== 'paused') { outline.visible = false; target = null; return; } 
-  camera.getWorldDirection(tmpDir); 
-  target = raycast(camera.position, tmpDir, 5); 
-  outline.visible = !!target; 
-  if (target) outline.position.set(target.x + .5, target.y + .5, target.z + .5); 
+function updateTarget() {
+  if (state !== 'playing' && state !== 'paused') { outline.visible = false; target = null; return; }
+  camera.getWorldDirection(tmpDir);
+  target = raycast(camera.position, tmpDir, 5);
+  outline.visible = !!target;
+  if (target) outline.position.set(target.x + .5, target.y + .5, target.z + .5);
 }
 
 let spawn = { x: 0.5, z: 0.5 };
 function surfaceY(x, z) { for (let y = 95; y >= 0; y--) if (SOLID[getBlock(x, y, z)]) return y + 1; return SEA + 2; }
 function respawn() { const p = player.pos; p.set(spawn.x, 0, spawn.z); p.y = surfaceY(Math.floor(spawn.x), Math.floor(spawn.z)); player.vel.set(0, 0, 0); }
-function resetPlayerState() { player.vel.set(0, 0, 0); player.flying = true; player.sprinting = false; player.sneak = false; player.inWater = false; player.onGround = false; }
+function resetPlayerState(flying = false) { player.vel.set(0, 0, 0); player.flying = flying; player.sprinting = false; player.sneak = false; player.inWater = false; player.onGround = false; }
 
 async function initWorld(newSeed, worldName = null, savedData = null, seedValue = null) {
   if (newSeed || seedValue !== null) {
     const newS = seedValue !== null ? seedValue : (Math.random() * 1e9) | 0;
     regenerateNoise(newS);
   }
-  
-  for (const c of chunks.values()) { 
-    if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); } 
-    if (c.water) { scene.remove(c.water); c.water.geometry.dispose(); } 
+
+  for (const c of chunks.values()) {
+    if (c.mesh) { scene.remove(c.mesh); c.mesh.geometry.dispose(); }
+    if (c.water) { scene.remove(c.water); c.water.geometry.dispose(); }
   }
   chunks.clear();
-  
-  if (!savedData) { 
-    for (let i = 0; i < 46; i++) { inventory[i] = 0; } 
-    [1, 2, 3, 4, 6, 5, 10, 12, 18].forEach((id, i) => { inventory[37 + i] = id; }); 
+  resetWorldEdits(savedData && savedData.modifiedChunks);
+
+  if (!savedData) {
+    for (let i = 0; i < 46; i++) { inventory[i] = 0; }
+    [1, 2, 3, 4, 6, 5, 10, 12, 18].forEach((id, i) => { inventory[37 + i] = id; });
   }
-  
-  for (let r = 0; r < 400; r += 8) {
-    for (let a = 0; a < 8; a++) { 
-      const x = Math.round(Math.cos(a * Math.PI / 4) * r);
-      const z = Math.round(Math.sin(a * Math.PI / 4) * r);
+
+  let foundSpawn = false;
+  for (let r = 0; r <= 320 && !foundSpawn; r += 8) {
+    const steps = Math.max(8, Math.round(r / 6));
+    for (let a = 0; a < steps; a++) {
+      const ang = (a / steps) * Math.PI * 2;
+      const x = Math.round(Math.cos(ang) * r);
+      const z = Math.round(Math.sin(ang) * r);
       const h = heightAt(x, z);
-      if (h > SEA + 1 && h < SEA + 22) { spawn = { x: x + .5, z: z + .5 }; r = 400; break; } 
+      if (h > SEA + 3 && h < SEA + 14) { spawn = { x: x + .5, z: z + .5 }; foundSpawn = true; break; }
     }
-    if (r === 0) break;
   }
-  
+
   const cx = Math.floor(spawn.x / 16), cz = Math.floor(spawn.z / 16);
   for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) generate(cx + dx, cz + dz, chunks, key);
   for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) buildMesh(chunks.get(key(cx + dx, cz + dz)), chunks, key, worldMat, waterMat, scene);
-  
-  if (savedData && savedData.modifiedChunks) { 
-    applyModifiedChunks(savedData.modifiedChunks); 
-    for (const c of chunks.values()) { if (c.dirty) buildMesh(c, chunks, key, worldMat, waterMat, scene); } 
+
+  if (savedData && savedData.inventory) {
+    for (let i = 0; i < 46; i++) { inventory[i] = savedData.inventory[i] || 0; }
   }
-  
-  if (savedData && savedData.inventory) { 
-    for (let i = 0; i < 46; i++) { inventory[i] = savedData.inventory[i] || 0; } 
-  }
-  
-  if (savedData && savedData.playerPos) { 
-    player.pos.set(savedData.playerPos.x, savedData.playerPos.y, savedData.playerPos.z); 
-    player.yaw = savedData.playerYaw ?? 0.6; 
-    player.pitch = savedData.playerPitch ?? -0.12; 
-    setDayTime(savedData.time ?? 0.06); 
-    selectSlot(savedData.selectedSlot ?? 0); 
+
+  if (savedData && savedData.playerPos) {
+    player.pos.set(savedData.playerPos.x, savedData.playerPos.y, savedData.playerPos.z);
+    player.yaw = savedData.playerYaw ?? 0.6;
+    player.pitch = savedData.playerPitch ?? -0.12;
+    setDayTime(savedData.time ?? 0.06);
+    selectSlot(savedData.selectedSlot ?? 0);
   } else { respawn(); setDayTime(0.06); }
-  
-  resetPlayerState();
+
+  resetPlayerState(!!(savedData && savedData.flying));
   currentWorldName = worldName;
   renderHotbar();
   if (worldName && !savedData) await saveCurrentWorld();
@@ -119,25 +250,46 @@ async function initWorld(newSeed, worldName = null, savedData = null, seedValue 
 async function saveCurrentWorld() {
   if (!currentWorldName || !currentWorldId) return false;
   try {
-    const worldData = { 
-      seed: getSeed(), 
-      playerPos: { x: player.pos.x, y: player.pos.y, z: player.pos.z }, 
-      playerYaw: player.yaw, 
-      playerPitch: player.pitch, 
-      time: getDayTime(), 
-      selectedSlot, 
-      inventory: [...inventory], 
-      modifiedChunks: serializeModifiedChunks(), 
-      stats: {} 
+    const worldData = {
+      seed: getSeed(),
+      playerPos: { x: player.pos.x, y: player.pos.y, z: player.pos.z },
+      playerYaw: player.yaw,
+      playerPitch: player.pitch,
+      time: getDayTime(),
+      selectedSlot,
+      flying: player.flying,
+      inventory: [...inventory],
+      modifiedChunks: serializeModifiedChunks(),
+      stats: {}
     };
     await saveManager.saveWorld(currentWorldId, currentWorldName, worldData);
     return true;
   } catch (e) { console.error('Ошибка сохранения:', e); return false; }
 }
 
-function startPlaying() { soundManager.init(); soundManager.startAmbient(); setState('playing', canvas); lockPointer(canvas); }
+let hintTimer = 0;
+function startPlaying() {
+  soundManager.init();
+  soundManager.startAmbient();
+  setState('playing', canvas);
+  lockPointer(canvas);
+  const hint = $('#hint');
+  if (hint) {
+    hint.textContent = 'WASD — ход · Пробел — прыжок · двойной пробел — полёт · Shift — красться · Ctrl или двойной W — бег · ЛКМ/ПКМ — ломать и ставить · E — блоки';
+    hint.classList.add('show');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => hint.classList.remove('show'), 8000);
+  }
+}
 function onTimeToggle() { const current = getDayTime(); setDayTime(current < 0.5 ? 0.55 : 0.06); }
-function onAction(btn) { if (btn === 0 || btn === 2) setSwingT(1); doAction(btn, target, inventory, 37 + selectedSlot, selectSlot, renderHotbar, (x,y,z,id) => spawnParticles(x,y,z,id, getDayTime() < 0.5 ? 0.5 : 1, scene), setBlock, getBlock); }
+function onAction(btn) {
+  if (btn === 0 || btn === 2) {
+    setSwingT(1);
+    // Вибрация для мобильного стиля (если поддерживается)
+    if (navigator.vibrate) navigator.vibrate(10);
+  }
+  doAction(btn, target, inventory, 37 + selectedSlot, selectSlot, renderHotbar, (x,y,z,id) => spawnParticles(x,y,z,id, getDayTime() < 0.5 ? 0.5 : 1, scene), setBlock, getBlock);
+}
 function onToggleFly() { player.flying = !player.flying; player.vel.y = 0; if (soundManager.playFly) soundManager.playFly(); }
 function onToggleDebug() { setDebugOn(!getDebugOn()); const el = $('#debug'); if (el) el.hidden = !getDebugOn(); }
 
@@ -154,26 +306,43 @@ function returnFromSubScreen() { if (state === 'settings') returnFromSettings();
 
 function initBackgroundScene() {
   bgScene = new THREE.Scene();
-  bgScene.fog = new THREE.Fog(0x78a7ff, 30, 100);
+  bgScene.fog = new THREE.FogExp2(0x78a7ff, 0.018);
   bgCamera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 500);
   bgCamera.position.set(0, 20, 40);
   bgCamera.lookAt(0, 5, 0);
-  const bgWorldMat = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true, alphaTest: 0.5 });
-  const bgWaterMat = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide });
+  const bgWorldMat = new THREE.MeshStandardMaterial({ map: atlasTex, vertexColors: true, alphaTest: 0.5, roughness: 1, metalness: 0 });
+  const bgWaterMat = new THREE.ShaderMaterial({
+    uniforms: { time: { value: 0 }, map: { value: atlasTex }, sunDir: { value: new THREE.Vector3(0, 1, 0) } },
+    vertexShader: waterMat.vertexShader,
+    fragmentShader: waterMat.fragmentShader,
+    vertexColors: true, transparent: true, side: THREE.DoubleSide, fog: true
+  });
   const bgSkyObjs = initSky(bgScene, bgCamera);
-  bgScene.userData = { bgWorldMat, bgWaterMat, bgSkyObjs };
+  const bgSunLight = new THREE.DirectionalLight(0xffffff, 1.0);
+  bgScene.add(bgSunLight);
+  const bgAmbientLight = new THREE.AmbientLight(0xffffff, 0.4);
+  bgScene.add(bgAmbientLight);
+  bgScene.userData = { bgWorldMat, bgWaterMat, bgSkyObjs, bgSunLight, bgAmbientLight };
   const bgCx = 0, bgCz = 0;
-  for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) generate(bgCx + dx, bgCz + dz, bgChunks, key);
-  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) buildMesh(bgChunks.get(key(bgCx + dx, bgCz + dz)), bgChunks, key, bgWorldMat, bgWaterMat, bgScene);
+  // Меню не должно блокироваться генерацией полноценной игровой области.
+  // Пяти чанков по каждой оси достаточно для фоновой панорамы.
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) generate(bgCx + dx, bgCz + dz, bgChunks, key);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) buildMesh(bgChunks.get(key(bgCx + dx, bgCz + dz)), bgChunks, key, bgWorldMat, bgWaterMat, bgScene);
 }
 
 function updateBackgroundScene(time) {
   if (!bgScene) return;
-  bgCamera.position.x = Math.sin(time * 0.0001) * 40;
-  bgCamera.position.z = Math.cos(time * 0.0001) * 40;
-  bgCamera.position.y = 20 + Math.sin(time * 0.0002) * 3;
+  bgCamera.position.x = Math.sin(time * 0.0001) * 30;
+  bgCamera.position.z = Math.cos(time * 0.0001) * 30;
+  bgCamera.position.y = 15 + Math.sin(time * 0.0002) * 2;
   bgCamera.lookAt(0, 5, 0);
-  const { bgWorldMat, bgWaterMat, bgSkyObjs } = bgScene.userData;
+  const { bgWorldMat, bgWaterMat, bgSkyObjs, bgSunLight, bgAmbientLight } = bgScene.userData;
+  const a = getDayTime() * Math.PI * 2;
+  bgSunLight.position.set(Math.cos(a), Math.sin(a), 0.2).normalize().multiplyScalar(10);
+  bgSunLight.intensity = Math.max(0, Math.sin(a)) * 1.5;
+  bgAmbientLight.intensity = 0.4 + Math.max(0, Math.sin(a)) * 0.3;
+  bgWaterMat.uniforms.time.value = time * 0.001;
+  bgWaterMat.uniforms.sunDir.value.set(Math.cos(a), Math.sin(a), 0.2).normalize();
   updateSky(bgSkyObjs, bgScene, bgCamera, renderer, bgWorldMat, bgWaterMat, null);
   renderer.clear();
   renderer.render(bgScene, bgCamera);
@@ -181,9 +350,9 @@ function updateBackgroundScene(time) {
 
 function cleanupBackgroundScene() {
   if (!bgScene) return;
-  for (const c of bgChunks.values()) { 
-    if (c.mesh) { bgScene.remove(c.mesh); c.mesh.geometry.dispose(); } 
-    if (c.water) { bgScene.remove(c.water); c.water.geometry.dispose(); } 
+  for (const c of bgChunks.values()) {
+    if (c.mesh) { bgScene.remove(c.mesh); c.mesh.geometry.dispose(); }
+    if (c.water) { bgScene.remove(c.water); c.water.geometry.dispose(); }
   }
   bgChunks.clear(); bgScene = null; bgCamera = null;
 }
@@ -197,6 +366,8 @@ function cleanupBackgroundScene() {
     soundManager.setVolume('sfx', getSetting('volumeSfx') ?? 0.8);
     soundManager.setVolume('ambient', getSetting('volumeAmbient') ?? 0.4);
     if (getSetting('showDebug')) { const el = $('#debug'); if (el) el.hidden = false; }
+    if (getSetting('shadows') === false) window.setShadowsEnabled(false);
+    if (getSetting('bloom') === false) window.setBloomEnabled(false);
     initBackgroundScene();
     setupUI();
     renderHotbar();
@@ -217,8 +388,8 @@ function createWorldItem(w) {
   const delBtn = document.createElement('button'); delBtn.className = 'btn-del'; delBtn.textContent = 'Удалить';
   actions.appendChild(playBtn); actions.appendChild(renameBtn); actions.appendChild(delBtn);
   div.appendChild(info); div.appendChild(actions);
-  
-  playBtn.onclick = async (e) => { e.stopPropagation(); try { const savedData = await saveManager.loadWorld(w.id); if (savedData) { await initWorld(false, w.name, savedData.data, savedData.data?.seed); startPlaying(); soundManager.playClick(); } } catch (e) { console.error(e); alert('Ошибка загрузки: ' + e.message); } };
+
+  playBtn.onclick = async (e) => { e.stopPropagation(); try { const savedData = await saveManager.loadWorld(w.id); if (savedData) { currentWorldId = w.id; await initWorld(false, w.name, savedData.data, savedData.data?.seed); startPlaying(); soundManager.playClick(); } } catch (e) { console.error(e); alert('Ошибка загрузки: ' + e.message); } };
   renameBtn.onclick = (e) => { e.stopPropagation(); const newName = prompt('Новое название:', w.name); if (newName && newName.trim() && newName !== w.name) { saveManager.renameWorld(w.id, newName.trim()).then(() => { h3.textContent = newName.trim(); soundManager.playClick(); }).catch(err => alert('Ошибка: ' + err.message)); } soundManager.playClick(); };
   delBtn.onclick = (e) => { e.stopPropagation(); showConfirmModal('Удалить мир?', `Вы уверены, что хотите удалить "${w.name}"? Это действие нельзя отменить.`, async () => { try { await saveManager.deleteWorld(w.id); div.remove(); soundManager.playClick(); } catch (e) { console.error(e); alert('Ошибка удаления: ' + e.message); } }); soundManager.playClick(); };
   return div;
@@ -226,7 +397,7 @@ function createWorldItem(w) {
 
 function setupUI() {
   const safeBind = (id, handler) => { const el = document.getElementById(id); if (el) el.addEventListener('click', () => { soundManager.playClick(); handler(); }); };
-  
+
   safeBind('btn-singleplayer', () => {
     const list = document.getElementById('worlds-list-container'); list.innerHTML = '';
     saveManager.listWorlds().then(worlds => {
@@ -235,7 +406,7 @@ function setupUI() {
     }).catch(e => { const p = document.createElement('p'); p.textContent = 'Ошибка загрузки'; list.appendChild(p); });
     setState('singleplayer', canvas);
   });
-  
+
   safeBind('btn-create-world', () => { setState('createworld', canvas); $('#new-world-name').value = ''; $('#new-world-seed').value = ''; });
   safeBind('btn-confirm-create', async () => {
     const name = $('#new-world-name').value.trim() || `Мир ${Date.now()}`;
@@ -275,7 +446,14 @@ function setupUI() {
     onOpenSettings: () => { previousState = 'paused'; renderSettingsScreen(); setState('settings', canvas); },
     onQuitToMenu: async () => { if (currentWorldName) await saveCurrentWorld(); if (document.pointerLockElement) document.exitPointerLock(); setState('menu', canvas); },
     getSensitivity: () => getSetting('mouseSens') || 0.0022,
-    onResize: () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = handCam.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); handCam.updateProjectionMatrix(); if (bgCamera) { bgCamera.aspect = innerWidth / innerHeight; bgCamera.updateProjectionMatrix(); } }
+    onResize: () => {
+      renderer.setSize(innerWidth, innerHeight);
+      composer.setSize(innerWidth, innerHeight);
+      camera.aspect = handCam.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      handCam.updateProjectionMatrix();
+      if (bgCamera) { bgCamera.aspect = innerWidth / innerHeight; bgCamera.updateProjectionMatrix(); }
+    }
   });
 }
 
@@ -286,11 +464,33 @@ function frame(now) {
   if (state === 'menu' || state === 'singleplayer' || state === 'createworld' || state === 'about') updateBackgroundScene(now);
   if (state === 'playing') {
     updatePlayer(dt, keys, inputState, respawn);
-    if (inputState.mouseHeld >= 0) { inputState.holdT += dt; if (inputState.holdT >= 0.25) { inputState.holdT = 0; updateTarget(); onAction(inputState.mouseHeld); } }
+    if (inputState.mouseHeld >= 0) {
+      inputState.holdT += dt;
+      if (inputState.holdT >= 0.15) { // Замедлил авто-клик для PE стиля
+        inputState.holdT = 0;
+        updateTarget();
+        onAction(inputState.mouseHeld);
+      }
+    }
     autoSaveTimer += dt; if (autoSaveTimer > 60 && currentWorldName) { saveCurrentWorld(); autoSaveTimer = 0; }
     soundManager.updateAmbient(dt, getDayTime());
     updateChunks(7, dt, player.pos, worldMat, waterMat, scene);
     updateSky(skyObjs, scene, camera, renderer, worldMat, waterMat, handMat);
+    const a = getDayTime() * Math.PI * 2;
+    sunDir.set(Math.cos(a), Math.sin(a), 0.2).normalize();
+    sunLight.target.position.set(player.pos.x, player.pos.y, player.pos.z);
+    sunLight.target.updateMatrixWorld();
+    sunLight.position.set(
+      player.pos.x + sunDir.x * 60,
+      player.pos.y + sunDir.y * 60,
+      player.pos.z + sunDir.z * 60
+    );
+    sunLight.intensity = Math.max(0, Math.sin(a)) * 2.0;
+    ambientLight.intensity = 0.3 + Math.max(0, Math.sin(a)) * 0.4;
+    const dayIntensity = Math.max(0, Math.sin(a));
+    bloomPass.strength = 0.2 + dayIntensity * 0.3;
+    waterUniforms.time.value += dt;
+    waterUniforms.sunDir.value.copy(sunDir);
     updateTarget(); updateParticles(dt, scene);
     const hs = Math.hypot(player.vel.x, player.vel.z);
     const bobOn = player.onGround && hs > 0.5 && !player.flying;
@@ -304,7 +504,9 @@ function frame(now) {
     if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }
     updateHand(dt, inventory, 37 + selectedSlot, currentBob, getBobAmp());
     $('#mode').textContent = player.flying ? 'Полёт' : '';
-    renderer.clear(); renderer.render(scene, camera); renderer.clearDepth(); renderer.render(handScene, handCam);
+    composer.render();
+    renderer.clearDepth();
+    renderer.render(handScene, handCam);
   }
   if (state === 'playing' || state === 'menu') { setDayTime((getDayTime() + dt / DAY_LEN) % 1); setCloudDrift(getCloudDrift() + dt * 1.2); }
   fpsFrames++; fpsTime += dt;

@@ -1,115 +1,30 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VoxelEngine</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09131d">
+  <meta name="description" content="VoxelEngine — персональный браузерный воксельный мир">
+  <title>VoxelEngine — воксельный мир</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<canvas id="view" aria-label="Игровой мир"></canvas>
-
-<div class="hud" aria-hidden="true">
-  <div id="water-tint"></div>
-  <div id="crosshair"></div>
-  <div id="debug" hidden></div>
-  <div id="mode"></div>
-  <div id="item-name"></div>
-  <div id="hotbar"></div>
-</div>
-
-<section id="main-menu" class="screen active">
-  <div class="menu-content">
-    <h1 class="logo">VOXELENGINE</h1>
-    <div class="menu-buttons">
-      <button class="mc-btn" id="btn-singleplayer">Одиночная игра</button>
-      <button class="mc-btn" id="btn-settings">Настройки</button>
-      <button class="mc-btn" id="btn-about">О проекте</button>
-      <button class="mc-btn" id="btn-exit">Выход</button>
-    </div>
-    <p class="version">VoxelEngine 1.0 · Творческий режим</p>
-  </div>
-</section>
-
-<section id="singleplayer-screen" class="screen" hidden>
-  <h2 class="mc-h">Выбор мира</h2>
-  <div id="worlds-list-container"></div>
-  <div class="row">
-    <button class="mc-btn" id="btn-create-world">Создать новый мир</button>
-    <button class="mc-btn" id="btn-back-from-singleplayer">Назад</button>
-  </div>
-</section>
-
-<section id="create-world-screen" class="screen" hidden>
-  <h2 class="mc-h">Создание нового мира</h2>
-  <div class="form-container">
-    <label>Название мира:</label>
-    <input type="text" id="new-world-name" placeholder="Мой мир" maxlength="30">
-    <label>Seed (необязательно):</label>
-    <input type="text" id="new-world-seed" placeholder="Случайный" maxlength="20">
-    <p class="info-text">Режим: Творческий<br>Генерация: Стандартная</p>
-  </div>
-  <div class="row">
-    <button class="mc-btn" id="btn-confirm-create">Создать</button>
-    <button class="mc-btn" id="btn-cancel-create">Отмена</button>
-  </div>
-</section>
-
-<section id="settings-screen" class="screen" hidden>
-  <h2 class="mc-h">Настройки</h2>
-  <div id="settings-content"></div>
-  <div class="row">
-    <button class="mc-btn" id="btn-save-settings">Сохранить</button>
-    <button class="mc-btn" id="btn-default-settings">По умолчанию</button>
-    <button class="mc-btn" id="btn-back-from-settings">Назад</button>
-  </div>
-</section>
-
-<section id="about-screen" class="screen" hidden>
-  <h2 class="mc-h">О проекте</h2>
-  <div class="about-content">
-    <p><strong>VoxelEngine 1.0</strong></p>
-    <p>Полностью процедурная voxel-песочница для браузера.</p>
-    <ul>
-      <li>Бесконечная генерация мира</li>
-      <li>Творческий режим без ограничений</li>
-      <li>Динамическое освещение и цикл дня/ночи</li>
-      <li>Процедурные текстуры и звуки</li>
-      <li>Сохранение миров в IndexedDB</li>
-    </ul>
-    <p>Разработано с использованием Three.js r170.</p>
-    <p class="copyright">© 2024 VoxelEngine Team</p>
-  </div>
-  <button class="mc-btn" id="btn-back-from-about">Назад</button>
-</section>
-
-<section id="pause-screen" class="screen" hidden>
-  <h2 class="mc-h">Пауза</h2>
-  <button class="mc-btn" id="btn-resume">Вернуться в игру</button>
-  <button class="mc-btn" id="btn-save-game">Сохранить мир</button>
-  <button class="mc-btn" id="btn-settings-pause">Настройки</button>
-  <button class="mc-btn" id="btn-quit-to-menu">Сохранить и выйти в меню</button>
-</section>
-
-<section id="inventory-screen" class="screen" hidden>
-  <div id="inv-container"></div>
-</section>
-
-<div id="confirm-modal" class="modal-overlay" hidden>
-  <div class="modal-box">
-    <h3 id="confirm-title">Подтверждение</h3>
-    <p id="confirm-message"></p>
-    <div class="modal-buttons">
-      <button class="mc-btn" id="btn-confirm-yes">Да</button>
-      <button class="mc-btn" id="btn-confirm-no">Нет</button>
-    </div>
-  </div>
-</div>
-
-<div id="loading">Генерация мира…</div>
-<script type="module" src="js/main.js"></script>
+  <canvas id="view" aria-label="Игровой мир"></canvas>
+  <div class="hud" aria-hidden="true"><div id="water-tint"></div><div id="crosshair"></div><div id="debug" hidden></div><div id="mode"></div><div id="hint"></div><div id="item-name"></div><div id="hotbar"></div></div>
+  <main>
+    <section id="main-menu" class="screen screen-menu active" aria-labelledby="game-title"><div class="menu-layout"><div class="brand-block"><p class="eyebrow">ПЕРСОНАЛЬНЫЙ ВОКСЕЛЬНЫЙ МИР</p><h1 id="game-title" class="logo">Voxel<span>Engine</span></h1><p class="tagline">Строй. Исследуй. Сохраняй.</p></div><div class="menu-panel"><div class="menu-buttons"><button class="mc-btn mc-btn-primary" id="btn-singleplayer"><span>Играть</span><small>Выбрать или создать мир</small></button><button class="mc-btn" id="btn-settings">Настройки</button><button class="mc-btn" id="btn-about">О проекте</button></div><p class="version">v1.1.0 · browser build</p></div></div></section>
+    <section id="singleplayer-screen" class="screen" hidden aria-labelledby="worlds-title"><div class="screen-card wide-card"><div class="screen-heading"><div><p class="eyebrow">МОИ СОХРАНЕНИЯ</p><h2 id="worlds-title" class="mc-h">Выбор мира</h2></div><span class="step-badge">1 / 2</span></div><div id="worlds-list-container" aria-live="polite"></div><div class="row"><button class="mc-btn mc-btn-primary" id="btn-create-world">+ Создать новый мир</button><button class="mc-btn" id="btn-back-from-singleplayer">Назад</button></div></div></section>
+    <section id="create-world-screen" class="screen" hidden aria-labelledby="create-title"><div class="screen-card form-card"><div class="screen-heading"><div><p class="eyebrow">НОВОЕ ПРИКЛЮЧЕНИЕ</p><h2 id="create-title" class="mc-h">Создание мира</h2></div><span class="step-badge">2 / 2</span></div><div class="form-container"><label for="new-world-name">Название мира</label><input type="text" id="new-world-name" placeholder="Мой мир" maxlength="30" autocomplete="off"><label for="new-world-seed">Seed <span>(необязательно)</span></label><input type="text" id="new-world-seed" placeholder="Случайный" maxlength="20" autocomplete="off"><div class="world-options"><span>Творческий режим</span><span>Стандартная генерация</span></div></div><div class="row"><button class="mc-btn mc-btn-primary" id="btn-confirm-create">Создать мир</button><button class="mc-btn" id="btn-cancel-create">Отмена</button></div></div></section>
+    <section id="settings-screen" class="screen" hidden aria-labelledby="settings-title"><div class="screen-card settings-card"><div class="screen-heading"><div><p class="eyebrow">ПЕРСОНАЛИЗАЦИЯ</p><h2 id="settings-title" class="mc-h">Настройки</h2></div></div><div id="settings-content"></div><div class="row"><button class="mc-btn mc-btn-primary" id="btn-save-settings">Сохранить</button><button class="mc-btn" id="btn-default-settings">По умолчанию</button><button class="mc-btn" id="btn-back-from-settings">Назад</button></div></div></section>
+    <section id="about-screen" class="screen" hidden aria-labelledby="about-title"><div class="screen-card about-content"><p class="eyebrow">О ПРОЕКТЕ</p><h2 id="about-title" class="mc-h">VoxelEngine</h2><p>Небольшой браузерный воксельный движок для личного эксперимента.</p><ul><li>Процедурный мир с чанками</li><li>Творческий режим и инвентарь</li><li>Динамическое небо, вода и освещение</li><li>Локальные сохранения в IndexedDB</li></ul><p class="muted">Работает прямо в браузере — сервер нужен только для ES-модулей.</p><button class="mc-btn" id="btn-back-from-about">Назад</button></div></section>
+    <section id="pause-screen" class="screen" hidden aria-labelledby="pause-title"><div class="screen-card compact-card"><p class="eyebrow">МИР НА ПАУЗЕ</p><h2 id="pause-title" class="mc-h">Пауза</h2><button class="mc-btn mc-btn-primary" id="btn-resume">Вернуться в игру</button><button class="mc-btn" id="btn-save-game">Сохранить мир</button><button class="mc-btn" id="btn-settings-pause">Настройки</button><button class="mc-btn mc-btn-danger" id="btn-quit-to-menu">Сохранить и выйти</button></div></section>
+    <section id="inventory-screen" class="screen" hidden aria-label="Инвентарь"><div id="inv-container"></div></section>
+  </main>
+  <div id="confirm-modal" class="modal-overlay" hidden><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h3 id="confirm-title">Подтверждение</h3><p id="confirm-message"></p><div class="modal-buttons"><button class="mc-btn mc-btn-primary" id="btn-confirm-yes">Да</button><button class="mc-btn" id="btn-confirm-no">Нет</button></div></div></div>
+  <div id="loading" role="status"><span class="loading-mark">VE</span><span>Загрузка мира…</span></div>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

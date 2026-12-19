@@ -2,6 +2,7 @@ import * as THREE from 'https://esm.sh/three@0.170.0';
 import { HW, PH, EPS } from '../utils/Constants.js';
 import { getBlock, chunks, key } from '../world/World.js';
 import { SOLID } from '../world/Blocks.js';
+import { soundManager } from '../core/SoundManager.js';
 
 export const player = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0.6, pitch: -0.12, onGround: false, flying: true, sprinting: false, sneak: false, inWater: false };
 let _bob = 0, _bobAmp = 0;
@@ -30,6 +31,25 @@ export function collide(axis, d) {
     else p.y = d > 0 ? Math.min(p.y, y - h - EPS) : Math.max(p.y, y + 1);
   }
   if (hit) { player.vel[axis] = 0; if (axis === 'y' && d < 0) player.onGround = true; }
+  return hit;
+}
+
+function moveAxis(axis, d) {
+  const p = player.pos;
+  const start = p[axis];
+  const y0 = p.y;
+  const v0 = player.vel[axis];
+  collide(axis, d);
+  const blocked = p[axis] === start;
+  if (!blocked || !d || player.flying || player.inWater || axis === 'y') return;
+  p.y = y0 + 1.01;
+  player.vel[axis] = v0;
+  collide(axis, d);
+  if (p[axis] === start) {
+    p.y = y0;
+    p[axis] = start;
+    player.vel[axis] = 0;
+  }
 }
 
 export function updatePlayer(dt, keys, inputState, respawnFn, keyBindings) {
@@ -39,7 +59,7 @@ export function updatePlayer(dt, keys, inputState, respawnFn, keyBindings) {
   const str = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
   player.sneak = k('ShiftLeft') || k('ShiftRight');
   const ctrlHeld = k('ControlLeft') || k('ControlRight');
-  if (ctrlHeld && fwd > 0 && !player.sneak) player.sprinting = true;
+  if (fwd > 0 && !player.sneak && (ctrlHeld || player.sprinting)) player.sprinting = true;
   else player.sprinting = false;
   const sn = Math.sin(player.yaw), cs = Math.cos(player.yaw);
   let wx = -sn*fwd + cs*str, wz = -cs*fwd - sn*str;
@@ -54,16 +74,19 @@ export function updatePlayer(dt, keys, inputState, respawnFn, keyBindings) {
   v.z += (wz*speed - v.z) * Math.min(1, accel*dt);
   if (player.flying) { const vy = ((k('Space') ? 1 : 0) - (player.sneak ? 1 : 0)) * 7.5; v.y += (vy - v.y) * Math.min(1, 10*dt); }
   else if (player.inWater) { v.y -= 10*dt; if (k('Space')) v.y = Math.min(v.y + 30*dt, 3.6); v.y = Math.max(v.y, -4); }
-  else { v.y = Math.max(v.y - 32*dt, -60); if (k('Space') && player.onGround) v.y = 9; }
+  else { v.y = Math.max(v.y - 32*dt, -60); if (k('Space') && player.onGround && v.y <= 0) { v.y = 8.4; soundManager.playJump(); } }
   if (player.sneak && player.onGround && !player.flying) { if (wouldFallOff(v.x*dt, 0)) v.x = 0; if (wouldFallOff(0, v.z*dt)) v.z = 0; }
   const wasGround = player.onGround;
   player.onGround = false;
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) * dt / 0.4));
-  for (let i = 0; i < steps; i++) { collide('y', v.y*dt/steps); collide('x', v.x*dt/steps); collide('z', v.z*dt/steps); }
+  for (let i = 0; i < steps; i++) { collide('y', v.y*dt/steps); moveAxis('x', v.x*dt/steps); moveAxis('z', v.z*dt/steps); }
   // ИСПРАВЛЕНИЕ: полёт НЕ отключается автоматически при приземлении
   const hs = Math.hypot(v.x, v.z);
   if (player.onGround && hs > 0.5) setBob(getBob() + hs * dt * 1.7);
-  if (player.inWater && !wasInWater) wasInWater = true;
+  if (player.inWater && !wasInWater) soundManager.playSplash();
   wasInWater = player.inWater;
+  if (player.onGround && !player.flying && hs > 1.1) {
+    soundManager.playStep(getBlock(Math.floor(p.x), Math.floor(p.y - 0.08), Math.floor(p.z)), player.sprinting);
+  }
   if (p.y < -30) respawnFn();
 }

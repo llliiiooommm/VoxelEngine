@@ -2,6 +2,7 @@ import * as THREE from 'https://esm.sh/three@0.170.0';
 import { CS, H, SEA } from '../utils/Constants.js';
 import { heightAt, hash3, noise } from '../utils/Noise.js';
 import { BL, SHADOW, OPAQUE, FACES, CROSS, TUV, uvU, uvV, AOC, OCC } from './Blocks.js';
+import { chunks as liveChunks, worldEdits } from './World.js';
 
 export function columnInfo(c, x, z) {
   let t = -1, mx = 0;
@@ -20,8 +21,12 @@ export function generate(cx, cz, chunks, keyFn) {
   const d = c.data, X0 = cx*16, Z0 = cz*16;
   for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
     const wx = X0 + x, wz = Z0 + z, h = heightAt(wx, wz);
-    const surf = h < SEA - 3 ? 23 : h <= SEA + 1 ? 8 : h > SEA + 34 ? 22 : 1;
-    const under = surf === 1 ? 2 : surf === 22 ? 3 : surf;
+    let surf, under;
+    if (h <= SEA - 2) { surf = 23; under = 23; }
+    else if (h <= SEA + 2) { surf = 8; under = 8; }
+    else if (h >= SEA + 20) { surf = 22; under = 3; }
+    else if (h >= SEA + 15) { surf = 3; under = 3; }
+    else { surf = 1; under = 2; }
     const topY = Math.max(h, SEA);
     const cavesAllowed = h > SEA + 3;
     for (let y = 0; y <= topY; y++) {
@@ -31,7 +36,7 @@ export function generate(cx, cz, chunks, keyFn) {
       else if (y < h) id = under;
       else if (y === h) id = surf;
       else id = 9;
-      if (id !== 9 && id !== 11 && y >= 3 && y <= h && (cavesAllowed || y < h - 4)) { if (noise.n3(wx*0.035, y*0.06, wz*0.035) > 0.55) id = 0; }
+      if (id !== 9 && id !== 11 && y > 4 && y < h - 5 && (cavesAllowed || y < h - 8)) { if (noise.n3(wx*0.04, y*0.08, wz*0.04) > 0.7) id = 0; }
       d[(y*16 + z)*16 + x] = id;
     }
     if (surf === 1 && d[(h*16 + z)*16 + x] === 1 && h + 1 < H) { const g = hash3(wx, 3, wz), dens = 0.04 + Math.max(0, noise.n2(wx*0.02 + 9, wz*0.02)) * 0.3; if (g < dens) d[((h+1)*16 + z)*16 + x] = g < dens*0.88 ? 15 : (hash3(wx, 4, wz) < 0.5 ? 16 : 17); }
@@ -40,13 +45,23 @@ export function generate(cx, cz, chunks, keyFn) {
     const forest = noise.n2(tx*0.008 + 40, tz*0.008 - 40);
     if (hash3(tx, 7, tz) >= 0.002 + Math.max(0, forest)*0.045) continue;
     const h = heightAt(tx, tz);
-    if (h <= SEA + 1 || h > SEA + 30) continue;
+    if (h <= SEA + 2 || h >= SEA + 15) continue;
+    const glx = tx - X0, glz = tz - Z0;
+    if (glx >= 0 && glx < 16 && glz >= 0 && glz < 16 && d[(h*16 + glz)*16 + glx] !== 1) continue;
     const th = 4 + (hash3(tx, 8, tz)*3 | 0);
     const put = (x, y, z, id, force) => { const lx = x - X0, lz = z - Z0; if (lx < 0 || lx > 15 || lz < 0 || lz > 15 || y < 0 || y >= H) return; const i = (y*16 + lz)*16 + lx, cur = d[i]; if (force || cur === 0 || BL[cur].cross) d[i] = id; };
     for (let ly = th - 2; ly <= th + 1; ly++) { const r = ly >= th ? 1 : 2; for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) { if (Math.abs(dx) === r && Math.abs(dz) === r && (ly === th + 1 || hash3(tx + dx, h + ly, tz + dz) < 0.5)) continue; put(tx + dx, h + ly, tz + dz, 7, false); } }
     for (let y = 1; y <= th; y++) put(tx, h + y, tz, 5, true);
     put(tx, h, tz, 2, true);
   }
+  if (chunks === liveChunks) {
+    const saved = worldEdits.get(keyFn(cx, cz));
+    if (saved) {
+      for (const [idx, id] of saved) if (idx >= 0 && idx < d.length) d[idx] = id;
+      c.modified = true;
+    }
+  }
+  c.maxY = 0;
   for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) c.maxY = Math.max(c.maxY, columnInfo(c, x, z));
   chunks.set(keyFn(cx, cz), c); return c;
 }
@@ -60,6 +75,8 @@ export function makeMesh(c, A, mat, order, scene) {
   g.setIndex(A.i); g.computeBoundingSphere();
   const m = new THREE.Mesh(g, mat);
   m.position.set(c.cx*16, 0, c.cz*16); m.matrixAutoUpdate = false; m.updateMatrix(); m.renderOrder = order;
+  m.castShadow = true;
+  m.receiveShadow = true;
   scene.add(m); return m;
 }
 

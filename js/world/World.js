@@ -2,7 +2,18 @@ import { H } from '../utils/Constants.js';
 import { generate, buildMesh, dropMesh, columnInfo } from './Chunk.js';
 
 export const chunks = new Map();
+export const worldEdits = new Map();
 export const key = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+
+export function resetWorldEdits(modifiedChunks) {
+  worldEdits.clear();
+  if (!modifiedChunks) return;
+  for (const mc of modifiedChunks) {
+    const edits = mc.edits || mc.blocks;
+    if (!edits || !edits.length) continue;
+    worldEdits.set(key(mc.cx, mc.cz), edits.map(([idx, id]) => [idx, id]));
+  }
+}
 
 export function getBlock(x, y, z) {
   if (y < 0 || y >= H) return 0;
@@ -15,8 +26,16 @@ export function setBlock(x, y, z, id) {
   const c = chunks.get(key(x >> 4, z >> 4));
   if (!c) return;
   const lx = x & 15, lz = z & 15;
-  c.data[(y*16 + lz)*16 + lx] = id;
+  const idx = (y*16 + lz)*16 + lx;
+  c.data[idx] = id;
   c.modified = true;
+  const k = key(x >> 4, z >> 4);
+  let edits = worldEdits.get(k);
+  if (!edits) { edits = []; worldEdits.set(k, edits); }
+  for (let i = 0; i < edits.length; i++) {
+    if (edits[i][0] === idx) { edits[i][1] = id; edits = null; break; }
+  }
+  if (edits) edits.push([idx, id]);
   columnInfo(c, lx, lz);
   if (y >= c.maxY && id === 0) {
     c.maxY = 0;
@@ -43,29 +62,13 @@ export function setBlock(x, y, z, id) {
 
 export function serializeModifiedChunks() {
   const modified = [];
-  for (const c of chunks.values()) {
-    if (c.modified) {
-      const blocks = [];
-      for (let i = 0; i < c.data.length; i++) {
-        if (c.data[i] !== 0) blocks.push([i, c.data[i]]);
-      }
-      modified.push({ cx: c.cx, cz: c.cz, maxY: c.maxY, top: Array.from(c.top), blocks });
-    }
+  for (const [k, edits] of worldEdits) {
+    if (!edits.length) continue;
+    const cx = Math.floor(k / 65536) - 32768;
+    const cz = (k % 65536) - 32768;
+    modified.push({ cx, cz, edits });
   }
   return modified;
-}
-
-export function applyModifiedChunks(modifiedChunks) {
-  if (!modifiedChunks || !Array.isArray(modifiedChunks)) return;
-  for (const mc of modifiedChunks) {
-    const c = chunks.get(key(mc.cx, mc.cz));
-    if (!c) continue;
-    c.maxY = mc.maxY;
-    c.top = new Int16Array(mc.top);
-    for (const [idx, id] of mc.blocks) c.data[idx] = id;
-    c.modified = true;
-    c.dirty = true;
-  }
 }
 
 export function neighborsReady(c) {

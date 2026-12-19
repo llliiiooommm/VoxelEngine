@@ -3,9 +3,9 @@ const DB_NAME = 'VoxelEngineDB';
 const DB_VERSION = 5;
 
 class SaveManager {
-  constructor() { 
-    this.db = null; 
-    this.ready = false; 
+  constructor() {
+    this.db = null;
+    this.ready = false;
   }
 
   async init() {
@@ -13,10 +13,10 @@ class SaveManager {
     return new Promise((resolve, reject) => {
       try {
         const request = indexedDB.open(DB_NAME, DB_VERSION);
-        
+
         request.onupgradeneeded = (event) => {
           const db = event.target.result;
-          
+
           // Безопасное создание хранилища миров
           if (!db.objectStoreNames.contains('worlds')) {
             const store = db.createObjectStore('worlds', { keyPath: 'id' });
@@ -40,16 +40,16 @@ class SaveManager {
           }
         };
 
-        request.onsuccess = (event) => { 
-          this.db = event.target.result; 
-          this.ready = true; 
-          resolve(); 
+        request.onsuccess = (event) => {
+          this.db = event.target.result;
+          this.ready = true;
+          resolve();
         };
-        
+
         request.onerror = (event) => reject(event.target.error);
         request.onblocked = () => console.warn('IndexedDB blocked');
-      } catch (e) { 
-        reject(e); 
+      } catch (e) {
+        reject(e);
       }
     });
   }
@@ -61,20 +61,20 @@ class SaveManager {
         const tx = this.db.transaction([storeName], mode);
         const store = tx.objectStore(storeName);
         let result = null;
-        
+
         tx.oncomplete = () => resolve(result);
         tx.onerror = (e) => reject(e.target.error || new Error('Transaction error'));
         tx.onabort = (e) => reject(new Error('Transaction aborted'));
-        
+
         callback(store, (r) => { result = r; });
-      } catch (e) { 
-        reject(e); 
+      } catch (e) {
+        reject(e);
       }
     });
   }
 
-  generateId() { 
-    return 'world_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9); 
+  generateId() {
+    return 'world_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
   }
 
   async saveWorld(id, name, data) {

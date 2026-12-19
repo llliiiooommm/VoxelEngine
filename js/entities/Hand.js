@@ -10,7 +10,11 @@ export let handScene, handCam, handMat;
 export function initHand(scene, camera, atlasTex) {
   handScene = new THREE.Scene();
   handCam = new THREE.PerspectiveCamera(70, camera.aspect, 0.01, 10);
-  handMat = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, fog: false });
+  handMat = new THREE.MeshStandardMaterial({ map: atlasTex, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, fog: false, roughness: 1, metalness: 0 });
+  const handLight = new THREE.DirectionalLight(0xffffff, 1.5);
+  handLight.position.set(1, 1, 1);
+  handScene.add(handLight);
+  handScene.add(new THREE.AmbientLight(0xffffff, 0.6));
 }
 
 export function updateHand(dt, slots, sel, bob, bobAmp) {

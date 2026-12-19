@@ -18,22 +18,22 @@ function paint(t, fn) {
 }
 const V = (c, v) => { const k = 1 + (rnd() - 0.5) * v; return [c[0]*k, c[1]*k, c[2]*k]; };
 const M = (c, k) => [c[0]*k, c[1]*k, c[2]*k];
-const GRASS = [96,156,56], DIRT = [134,96,67], STONE = [128,128,128], PLANK = [162,130,78];
+const GRASS = [84,160,64], DIRT = [134,96,67], STONE = [128,128,128], PLANK = [162,130,78];
 const dirtPx = () => { const r = rnd(); return r < 0.1 ? V([104,74,50],0.15) : r < 0.16 ? V([164,124,92],0.1) : V(DIRT,0.22); };
 const stonePx = () => rnd() < 0.1 ? V(M(STONE,0.78),0.1) : V(STONE,0.18);
 
-paint(0, () => rnd() < 0.12 ? M(V(GRASS,0.2),0.8) : V(GRASS,0.3));
-{ const drip = Array.from({length:16}, () => 3 + (rnd()*2|0) + (rnd() < 0.2 ? 2 : 0));
-  paint(1, (x, y) => y < drip[x] ? V(GRASS,0.3) : dirtPx()); }
+paint(0, () => { const n = rnd(); return n < 0.12 ? M(V(GRASS,0.2),0.8) : V(GRASS,0.3); });
+{ const drip = Array.from({length:16}, () => 2 + (rnd()*3|0) + (rnd() < 0.15 ? 3 : 0));
+  paint(1, (x, y) => y < drip[x] ? (y < drip[x] - 1 ? V(GRASS,0.28) : V([100,180,72],0.2)) : dirtPx()); }
 paint(2, dirtPx); paint(3, stonePx);
 { const pts = Array.from({length:9}, () => ({x: rnd()*16, y: rnd()*16, s: 0.72 + rnd()*0.4}));
   paint(4, (x, y) => { let d1 = 99, d2 = 99, best = pts[0]; for (const p of pts) { let dx = Math.abs(x + .5 - p.x); dx = Math.min(dx, 16 - dx); let dy = Math.abs(y + .5 - p.y); dy = Math.min(dy, 16 - dy); const d = Math.hypot(dx, dy); if (d < d1) { d2 = d1; d1 = d; best = p; } else if (d < d2) d2 = d; } return d2 - d1 < 1.1 ? V([62,62,62],0.2) : V(M(STONE,best.s),0.14); }); }
 { const cols = Array.from({length:16}, () => 0.82 + rnd()*0.3); paint(5, x => rnd() < 0.08 ? M(V([104,82,50],0.1), 0.65*cols[x]) : M(V([108,85,52],0.12), cols[x])); }
 paint(6, (x, y) => { const r = Math.max(Math.abs(x-7.5), Math.abs(y-7.5)); if (r > 6.5) return M(V([104,82,50],0.15),0.85); return Math.floor(r) % 2 ? V([176,140,88],0.08) : V([156,122,74],0.08); });
 paint(7, (x, y) => { const b = y >> 2; if ((y & 3) === 3) return V([98,76,44],0.1); if (x === ((b*7+3) & 15)) return V([110,86,52],0.1); return M(V(PLANK,0.1), b % 2 ? 0.94 : 1); });
-paint(8, () => rnd() < 0.2 ? null : (rnd() < 0.25 ? V([40,96,24],0.2) : V([62,134,38],0.35)));
-paint(9, () => V([219,207,163],0.12));
-paint(10, (x, y) => ((x + y*3) % 11 === 0 || (x*2 + y) % 13 === 0) ? V([90,134,230],0.08) : V([48,92,206],0.1));
+paint(8, () => { const r = rnd(); if (r < 0.15) return null; return r < 0.3 ? V([36,92,22],0.25) : r < 0.5 ? V([52,118,34],0.3) : V([68,138,42],0.25); });
+paint(9, () => { const r = rnd(); return r < 0.15 ? V([200,188,140],0.08) : V([219,207,163],0.1); });
+paint(10, (x, y) => { const w = Math.sin(x*0.5+y*0.3)*0.5+0.5; const base = [48+w*20, 92+w*15, 206+w*20]; return ((x + y*3) % 11 === 0 || (x*2 + y) % 13 === 0) ? V(base,0.1) : V(base,0.08); });
 paint(11, (x, y) => { if (x === 0 || y === 0 || x === 15 || y === 15) return V([208,228,234],0.06); if ((x - y === 4 || x - y === 5) && x > 5 && x < 12) return [236,246,250]; if (x - y === -6 && x > 2 && x < 6) return [236,246,250]; return null; });
 paint(12, () => { const r = rnd(); return V(r < .3 ? [42,42,42] : r < .6 ? [86,86,86] : r < .85 ? [118,118,118] : [60,60,60], 0.1); });
 paint(13, (x, y) => { const row = y >> 2; if ((y & 3) === 3 || ((x + (row & 1)*4) & 7) === 7) return V([178,170,160],0.08); return V([152,72,56],0.16); });
@@ -55,6 +55,7 @@ actx.putImageData(AI, 0, 0);
 export const atlasTex = new THREE.CanvasTexture(atlas);
 atlasTex.magFilter = THREE.NearestFilter; atlasTex.minFilter = THREE.NearestFilter;
 atlasTex.generateMipmaps = false; atlasTex.flipY = false;
+atlasTex.colorSpace = THREE.SRGBColorSpace;
 
 export const icons = [];
 function drawIcon(id) {
